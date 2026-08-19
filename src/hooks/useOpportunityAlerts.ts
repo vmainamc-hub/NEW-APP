@@ -67,6 +67,8 @@ export function useOpportunityAlerts(ranked: RankedOpportunity[]): OpportunityAl
   const [permission, setPermission] = useState<NotificationPermissionState>("unsupported");
   const cfgRef = useRef(config);
   cfgRef.current = config;
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   // Hydrate persisted config + history on the client only.
   useEffect(() => {
@@ -81,16 +83,19 @@ export function useOpportunityAlerts(ranked: RankedOpportunity[]): OpportunityAl
   // episode opens or a material change occurs.
   useEffect(() => {
     if (!ranked.length) return;
-    setState((prev) => {
-      const { state: next, fired } = reduceAlerts(prev, ranked, cfgRef.current, Date.now());
-      if (fired.length) {
-        setLatest(fired[0]);
-        setDismissedId(null);
-        if (cfgRef.current.notifications) notify(fired[0]);
-        saveAlertHistory(next.history);
-      }
-      return next;
-    });
+    const { state: next, fired } = reduceAlerts(
+      stateRef.current,
+      ranked,
+      cfgRef.current,
+      Date.now(),
+    );
+    setState(next);
+    if (fired.length) {
+      setLatest(fired[0]);
+      setDismissedId(null);
+      if (cfgRef.current.notifications) notify(fired[0]);
+      saveAlertHistory(next.history);
+    }
   }, [ranked]);
 
   // Sound fires only on a genuinely new alert event id.

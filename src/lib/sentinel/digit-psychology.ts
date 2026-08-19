@@ -314,16 +314,9 @@ export function contractPsychology(
         : { support: 0 as const, note: "sits on the contract boundary — no clear contribution." },
   );
 
-  // RED — least frequent digit. Parity exclusions preserved (Over excludes 1,
-  // Under excludes 8) and a red digit inside the losing region is support.
+  // RED — least frequent digit. All digits 0-9 are fully eligible candidates.
+  // A red digit inside the losing region supports the setup.
   add("RED", state.red, 20, (d, zone) => {
-    const excluded = (shape.side === "OVER" && d === 1) || (shape.side === "UNDER" && d === 8);
-    if (excluded) {
-      return {
-        support: -1 as const,
-        note: `${shape.side} psychology explicitly excludes a red digit on ${d}.`,
-      };
-    }
     const parityOk = shape.side === "OVER" ? !isEven(d) : isEven(d);
     if (zone === "LOSING" && parityOk) {
       return {

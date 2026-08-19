@@ -1,39 +1,56 @@
 import { useMemo } from "react";
 import { Panel } from "../Panel";
 import { lastDigit, type Tick } from "@/lib/analytics";
-import { digitRoleStats } from "@/lib/digit-roles";
+import { digitRoleStats, assignDigitRoles } from "@/lib/digit-roles";
 import { canonicalDigitState } from "@/lib/sentinel/digit-psychology";
 
 // Neutral color for digits that have no special role
 const NEUTRAL_COLOR = "#64748b"; // slate-500
 
-// Role colors (override base)
-const HOT_COLOR = "var(--bull)"; // green
+// Role colors (override base) - all digits 0-9 are equal candidates
+const HOT_COLOR = "var(--bull)"; // green - hottest
 const HOT2_COLOR = "#84cc16"; // lime - second hottest
-const COLD_COLOR = "var(--bear)"; // red
+const COLD_COLOR = "var(--bear)"; // red - coldest
 const COLD2_COLOR = "#fb7185"; // rose - second coldest
 const RISING_COLOR = "var(--accent)"; // magenta - most increasing
+const FALLING_COLOR = "#38bdf8"; // sky - most decreasing
 
 export function DigitPercentages({ ticks }: { ticks: Tick[] }) {
   const stats = useMemo(() => {
     const slice = ticks.slice(-1000);
     const digits = slice.map((t) => lastDigit(t.price));
-    const { freq, pct } = digitRoleStats(digits);
+    const { freq, pct, delta } = digitRoleStats(digits);
 
-    // CANONICAL ROLES — the same 1,000-tick digit-frequency state the ranking
-    // uses. No digit is excluded from holding a role.
+    // Live unconstrained role assignment: every digit 0-9 is 100% eligible for ANY role/colour
+    const roles = assignDigitRoles(pct, delta, 0);
     const state = canonicalDigitState(digits);
+
+    // Dynamic role mapping: prefer canonical state if resolved, otherwise use live frequencies directly
+    const hot = state.green !== null ? state.green : roles.hot;
+    const hot2 = state.secondGreen !== null ? state.secondGreen : roles.hot2;
+    const cold = state.red !== null ? state.red : roles.cold;
+    const cold2 = state.secondRed !== null ? state.secondRed : roles.cold2;
+    const rising = state.mostIncreasing !== null ? state.mostIncreasing : roles.rising;
+
+    let falling = state.mostDecreasing !== null ? state.mostDecreasing : -1;
+    if (falling === -1 && delta && delta.length > 0) {
+      let minDeltaIdx = -1;
+      for (let i = 0; i < delta.length; i++) {
+        if (minDeltaIdx === -1 || delta[i] < delta[minDeltaIdx]) minDeltaIdx = i;
+      }
+      if (minDeltaIdx !== -1 && delta[minDeltaIdx] < 0) falling = minDeltaIdx;
+    }
 
     return {
       freq,
       pct,
       total: slice.length,
-      hot: state.green ?? -1,
-      hot2: state.secondGreen ?? -1,
-      cold: state.red ?? -1,
-      cold2: state.secondRed ?? -1,
-      rising: state.mostIncreasing ?? -1,
-      falling: state.mostDecreasing ?? -1,
+      hot: hot >= 0 ? hot : -1,
+      hot2: hot2 >= 0 ? hot2 : -1,
+      cold: cold >= 0 ? cold : -1,
+      cold2: cold2 >= 0 ? cold2 : -1,
+      rising: rising >= 0 ? rising : -1,
+      falling: falling >= 0 ? falling : -1,
       lastD: digits.length ? digits[digits.length - 1] : -1,
     };
   }, [ticks]);
@@ -42,27 +59,29 @@ export function DigitPercentages({ ticks }: { ticks: Tick[] }) {
   const maxP = Math.max(...pct, 1);
 
   function colorFor(d: number): string {
-    if (d === hot) return HOT_COLOR;
-    if (d === cold) return COLD_COLOR;
-    if (d === rising) return RISING_COLOR;
-    if (d === hot2) return HOT2_COLOR;
-    if (d === cold2) return COLD2_COLOR;
+    if (d === hot && hot >= 0) return HOT_COLOR;
+    if (d === cold && cold >= 0) return COLD_COLOR;
+    if (d === rising && rising >= 0) return RISING_COLOR;
+    if (d === hot2 && hot2 >= 0) return HOT2_COLOR;
+    if (d === cold2 && cold2 >= 0) return COLD2_COLOR;
+    if (d === falling && falling >= 0) return FALLING_COLOR;
     return NEUTRAL_COLOR;
   }
 
   function roleFor(d: number): string | null {
-    if (d === hot) return "HOT";
-    if (d === cold) return "COLD";
-    if (d === rising) return "RISING";
-    if (d === hot2) return "HOT 2";
-    if (d === cold2) return "COLD 2";
+    if (d === hot && hot >= 0) return "HOT";
+    if (d === cold && cold >= 0) return "COLD";
+    if (d === rising && rising >= 0) return "RISING";
+    if (d === hot2 && hot2 >= 0) return "HOT 2";
+    if (d === cold2 && cold2 >= 0) return "COLD 2";
+    if (d === falling && falling >= 0) return "FALLING";
     return null;
   }
 
   return (
     <Panel
       title="Digits 0–9 Live Distribution"
-      subtitle={`Last ${total} ticks · Expected 10% each`}
+      subtitle={`Last ${total} ticks · Expected 10% each · All digits eligible`}
       accent="cyan"
     >
       <div className="grid grid-cols-10 gap-2">
@@ -110,25 +129,25 @@ export function DigitPercentages({ ticks }: { ticks: Tick[] }) {
         <span>
           Hot{" "}
           <span className="font-semibold" style={{ color: HOT_COLOR }}>
-            {hot}
+            {hot >= 0 ? hot : "—"}
           </span>
         </span>
         <span>
           Hot 2{" "}
           <span className="font-semibold" style={{ color: HOT2_COLOR }}>
-            {hot2}
+            {hot2 >= 0 ? hot2 : "—"}
           </span>
         </span>
         <span>
           Cold{" "}
           <span className="font-semibold" style={{ color: COLD_COLOR }}>
-            {cold}
+            {cold >= 0 ? cold : "—"}
           </span>
         </span>
         <span>
           Cold 2{" "}
           <span className="font-semibold" style={{ color: COLD2_COLOR }}>
-            {cold2}
+            {cold2 >= 0 ? cold2 : "—"}
           </span>
         </span>
         <span>
@@ -139,7 +158,9 @@ export function DigitPercentages({ ticks }: { ticks: Tick[] }) {
         </span>
         <span>
           Falling{" "}
-          <span className="font-semibold text-foreground">{falling >= 0 ? falling : "—"}</span>
+          <span className="font-semibold" style={{ color: FALLING_COLOR }}>
+            {falling >= 0 ? falling : "—"}
+          </span>
         </span>
         <span className="ml-auto">
           Last{" "}

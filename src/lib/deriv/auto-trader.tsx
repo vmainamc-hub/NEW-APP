@@ -359,7 +359,15 @@ export function AutoTraderProvider({ children }: { children: ReactNode }) {
         fire("adv-over2", s.symbol, "DIGITOVER", { barrier: "2", conf: s.conf });
       }
     }
-  });
+  }, [
+    running,
+    stream.scan,
+    stream.advScan,
+    settings.sources,
+    settings.min_confidence,
+    settings.stake,
+    settings.duration_ticks,
+  ]);
 
   const value: Ctx = useMemo(
     () => ({

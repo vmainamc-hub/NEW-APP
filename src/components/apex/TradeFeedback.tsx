@@ -3,11 +3,12 @@
 // A signal shown is NOT a trade taken. Nothing here is created automatically:
 // the operator must explicitly mark a signal as traded before Sentinel ever
 // asks for an outcome. Ignored signals are never asked about.
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { RankedOpportunity } from "@/lib/apex/types";
 import { Button } from "@/components/ui/button";
 import {
   SignalObservationEditor,
+  TradeDebriefComposer,
   TradeFeedbackNoteEditor,
 } from "@/components/apex/OperatorFeedback";
 import { OperatorLearningInline } from "@/components/apex/OperatorLearningSummary";
@@ -37,7 +38,7 @@ export function useGuidanceRevision() {
 }
 
 /**
- * CHANNEL 1 chip — shows that the operator's own note is influencing this
+ * CHANNEL 1 chip — shows that the operator's own note / trade outcome is influencing this
  * market × contract right now, and that the influence expires by itself.
  */
 export function GuidanceChip({ item }: { item: RankedOpportunity }) {
@@ -46,13 +47,23 @@ export function GuidanceChip({ item }: { item: RankedOpportunity }) {
   if (!effect.active) return null;
   const soonest = Math.min(...effect.directives.map((d) => d.expiresAt));
   const mins = Math.max(1, Math.round((soonest - Date.now()) / 60000));
+  const isPositive = effect.points > 0;
+  const isNegative = effect.points < 0;
+
   return (
     <div
       title={effect.detail}
-      className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[var(--warn)]/60 bg-background/60 px-2.5 py-1"
+      className="inline-flex flex-wrap items-center gap-2 rounded-full border px-2.5 py-1 transition-all"
+      style={{
+        borderColor: isPositive ? "var(--bull)" : isNegative ? "var(--warn)" : "var(--border)",
+        backgroundColor: "rgba(var(--card-rgb, 24, 24, 27), 0.7)",
+      }}
     >
-      <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--warn)]">
-        Operator guidance active
+      <span
+        className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold"
+        style={{ color: isPositive ? "var(--bull)" : "var(--warn)" }}
+      >
+        ● Guidance active
       </span>
       <span className="font-mono text-[10px] text-muted-foreground">
         {effect.directives.length} directive{effect.directives.length > 1 ? "s" : ""} ·{" "}
@@ -63,47 +74,105 @@ export function GuidanceChip({ item }: { item: RankedOpportunity }) {
   );
 }
 
+/** Banner showing actionable steering advice generated from operator reports. */
+export function ActiveGuidanceBanner({ item }: { item: RankedOpportunity }) {
+  useGuidanceRevision();
+  const effect = immediateGuidanceLookup().forCandidate(item.symbol, item.contract.id);
+  if (!effect.active) return null;
+
+  return (
+    <div className="rounded-lg border border-[var(--warn)]/60 bg-[var(--warn)]/5 p-3 space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--warn)] font-semibold flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-[var(--warn)] animate-ping" />
+          Feedback Guidance Steering This Signal
+        </span>
+        <span className="font-mono text-[10px] font-bold text-foreground">
+          Ranking: {effect.points > 0 ? "+" : ""}
+          {effect.points.toFixed(1)} pts
+        </span>
+      </div>
+
+      <div className="space-y-1">
+        {effect.adviceList.map((advice, idx) => (
+          <p key={idx} className="text-xs text-foreground/90 leading-relaxed font-medium">
+            • {advice}
+          </p>
+        ))}
+      </div>
+
+      <p className="text-[10px] text-muted-foreground pt-0.5">
+        From your recent trade outcomes and debrief reports. This temporarily guides ranking and
+        entry point selection.
+      </p>
+    </div>
+  );
+}
+
 function fmtTime(ts: number) {
   return new Date(ts).toLocaleTimeString([], { hour12: false });
 }
 
-function PendingCard({ trade }: { trade: TradeRecord }) {
+function PendingCard({
+  trade,
+  onResolved,
+}: {
+  trade: TradeRecord;
+  onResolved?: (tradeId: string) => void;
+}) {
   const s = trade.snapshot;
+  const [resolvingOutcome, setResolvingOutcome] = useState<"WIN" | "LOSS" | null>(null);
+
+  const handleResolve = (outcome: "WIN" | "LOSS" | "CANCELLED") => {
+    resolveTrade(trade.id, outcome);
+    if (outcome === "WIN" || outcome === "LOSS") {
+      setResolvingOutcome(outcome);
+      if (onResolved) onResolved(trade.id);
+    }
+  };
+
   return (
-    <div className="rounded-lg border border-[var(--warn)]/60 bg-background/60 p-3">
-      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--warn)]">
-        Trade recorded · awaiting outcome
-      </p>
-      <p className="mt-1 font-mono text-xs">
-        {s.symbol} · {s.contractLabel} · entry digit {s.entryDigit ?? "WAIT"} · {fmtTime(trade.ts)}
-      </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" className="h-7 text-[11px]" onClick={() => resolveTrade(trade.id, "WIN")}>
+    <div className="rounded-lg border border-[var(--warn)]/60 bg-background/60 p-3 space-y-2.5">
+      <div>
+        <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--warn)] font-semibold">
+          Trade recorded · Step 1: select outcome
+        </p>
+        <p className="mt-1 font-mono text-xs font-medium text-foreground">
+          {s.symbol} · {s.contractLabel} · entry digit {s.entryDigit ?? "WAIT"} · recorded at{" "}
+          {fmtTime(trade.ts)}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          className="h-8 px-4 text-xs font-bold bg-[var(--bull)] hover:bg-[var(--bull)]/90 text-white"
+          onClick={() => handleResolve("WIN")}
+        >
           WIN
         </Button>
         <Button
           size="sm"
           variant="destructive"
-          className="h-7 text-[11px]"
-          onClick={() => resolveTrade(trade.id, "LOSS")}
+          className="h-8 px-4 text-xs font-bold"
+          onClick={() => handleResolve("LOSS")}
         >
           LOSS
         </Button>
         <Button
           size="sm"
           variant="outline"
-          className="h-7 text-[11px]"
-          onClick={() => resolveTrade(trade.id, "CANCELLED")}
+          className="h-8 text-xs text-muted-foreground"
+          onClick={() => handleResolve("CANCELLED")}
         >
-          Skipped / cancelled
+          Skipped / Cancelled
         </Button>
       </div>
-      <p className="mt-2 text-[10px] text-muted-foreground">
-        Only WIN or LOSS updates learning. Cancelling records nothing against this setup.
+
+      <p className="text-[10px] text-muted-foreground">
+        Selecting WIN or LOSS immediately guides upcoming signals. Next, you can write a short trade
+        report for deep steering.
       </p>
-      <div className="mt-3">
-        <TradeFeedbackNoteEditor tradeId={trade.id} />
-      </div>
     </div>
   );
 }
@@ -155,23 +224,35 @@ export function LearnedSupport({ item }: { item: RankedOpportunity }) {
 
 export default function TradeFeedback({ item }: { item: RankedOpportunity }) {
   useTradeFeedbackVersion();
+  useGuidanceRevision();
+  const [activeDebriefId, setActiveDebriefId] = useState<string | null>(null);
+
   const pending = pendingFor(item);
-  const resolved = listTrades().find(
+  const trades = listTrades().filter(
     (t) =>
       t.snapshot.symbol === item.symbol &&
       t.snapshot.contract === item.contract.id &&
       t.outcome !== "PENDING",
   );
+  const resolved = trades[0] ?? null;
 
   return (
-    <div className="mt-3 space-y-2">
+    <div className="mt-3 space-y-2.5">
       <GuidanceChip item={item} />
+      <ActiveGuidanceBanner item={item} />
+
       {pending ? (
-        <PendingCard trade={pending} />
+        <PendingCard trade={pending} onResolved={(id) => setActiveDebriefId(id)} />
+      ) : activeDebriefId && resolved && resolved.id === activeDebriefId ? (
+        <TradeDebriefComposer trade={resolved} onFinish={() => setActiveDebriefId(null)} />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-3">
-            <Button size="sm" className="h-8 text-[11px]" onClick={() => markTraded(item)}>
+            <Button
+              size="sm"
+              className="h-8 text-[11px] font-semibold"
+              onClick={() => markTraded(item)}
+            >
               Mark as traded
             </Button>
             <p className="text-[10px] text-muted-foreground">
@@ -180,12 +261,10 @@ export default function TradeFeedback({ item }: { item: RankedOpportunity }) {
           </div>
           {resolved ? (
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground mb-1.5">
                 Last confirmed trade · {resolved.outcome}
               </p>
-              <div className="mt-1">
-                <TradeFeedbackNoteEditor tradeId={resolved.id} />
-              </div>
+              <TradeFeedbackNoteEditor tradeId={resolved.id} />
             </div>
           ) : null}
           <SignalObservationEditor item={item} />

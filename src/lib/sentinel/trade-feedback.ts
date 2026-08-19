@@ -7,7 +7,12 @@
 // outcome), and aggregates confirmed outcomes into market/contract-isolated
 // learning that survives reloads.
 import type { RankedOpportunity } from "../apex/types";
-import { recordFeedbackDirective, removeDirectivesBySource } from "./immediate-guidance";
+import {
+  clearGuidance,
+  recordFeedbackDirective,
+  recordOutcomeDirective,
+  removeDirectivesBySource,
+} from "./immediate-guidance";
 
 const KEY = "sentinel.trade-feedback.v1";
 const MAX_TRADES = 1000;
@@ -330,6 +335,16 @@ export function resolveTrade(id: string, outcome: "WIN" | "LOSS" | "CANCELLED") 
   rec.outcome = outcome;
   rec.resolvedAt = Date.now();
   rec.enteredAfterMs = rec.resolvedAt - rec.ts;
+  if (outcome === "WIN" || outcome === "LOSS") {
+    recordOutcomeDirective({
+      sourceId: `outcome:${rec.id}`,
+      outcome,
+      snapshot: rec.snapshot,
+      now: rec.resolvedAt,
+    });
+  } else {
+    removeDirectivesBySource(`outcome:${rec.id}`);
+  }
   persist();
 }
 
@@ -347,6 +362,7 @@ export function confirmedTrades(): TradeRecord[] {
 
 export function clearTradeFeedback() {
   store = blank();
+  clearGuidance();
   persist();
 }
 
@@ -377,13 +393,14 @@ export function saveTradeFeedback(
     text: clean,
     category,
   };
-  // CHANNEL 1: the note also becomes a bounded, expiring immediate directive.
-  // It never becomes an outcome and never touches Channel-2 statistics.
+  // CHANNEL 1: the post-trade report also becomes a bounded, expiring immediate directive
+  // that incorporates both the outcome (WIN/LOSS) and the written report to guide next signals.
   recordFeedbackDirective({
     sourceId: `trade:${tradeId}`,
     text: clean,
     category,
     snapshot: rec.snapshot,
+    outcome: rec.outcome,
   });
   persist();
   return rec.feedback;

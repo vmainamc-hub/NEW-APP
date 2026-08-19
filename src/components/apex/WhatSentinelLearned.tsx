@@ -255,40 +255,78 @@ function ImmediateGuidancePanel() {
   const live = activeDirectives();
   return (
     <div className={card}>
-      <SectionTitle hint="acts now · expires by itself">Immediate operator guidance</SectionTitle>
+      <SectionTitle hint="acts on live signals · 30m auto-decay">
+        Channel 1: Immediate Operator Guidance & Trade Reports
+      </SectionTitle>
       {live.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          No operator directive is active. Written feedback you give on a signal takes effect on the
-          next ranking cycle, stays bounded, and expires on its own — it never becomes a WIN or a
-          LOSS.
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          No operator directive is active. When you confirm trade outcomes (WIN / LOSS) or write
+          trade reports & observations, Sentinel instantly injects temporary ranking and entry-digit
+          directives that guide subsequent signal production.
         </p>
       ) : (
-        <ul className="space-y-1.5 text-[11px]">
-          {live.map((d) => (
-            <li key={d.id} className="rounded border border-border/60 p-2">
-              <p className="font-mono text-[11px]">
-                {d.symbol} · {d.contractLabel}
-                {(d.targetDigit ?? d.entryDigit) !== null
-                  ? ` · entry digit ${d.targetDigit ?? d.entryDigit}`
-                  : ""}
-                {d.category ? ` · ${d.category}` : ""}
-              </p>
-              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--warn)]">
-                {d.label}
-              </p>
-              <p className="mt-1 text-muted-foreground">
-                Ranking {d.rankingAdjustment > 0 ? "+" : ""}
-                {d.rankingAdjustment} · entry digit {d.entryDigitAdjustment > 0 ? "+" : ""}
-                {d.entryDigitAdjustment} · expires {new Date(d.expiresAt).toLocaleTimeString()}
-              </p>
-              <p className="mt-1">&ldquo;{d.text}&rdquo;</p>
-            </li>
-          ))}
+        <ul className="space-y-2 text-[11px]">
+          {live.map((d) => {
+            const minsLeft = Math.max(1, Math.round((d.expiresAt - Date.now()) / 60000));
+            const isPositive = d.rankingAdjustment > 0 || d.entryDigitAdjustment > 0;
+            return (
+              <li
+                key={d.id}
+                className="rounded-lg border border-border/80 bg-background/50 p-3 space-y-1.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold text-foreground">
+                    {d.symbol} · {d.contractLabel}
+                    {(d.targetDigit ?? d.entryDigit) !== null
+                      ? ` · Entry Digit ${d.targetDigit ?? d.entryDigit}`
+                      : ""}
+                    {d.category ? ` · ${d.category}` : ""}
+                  </span>
+                  <span
+                    className="font-mono text-[10px] uppercase font-bold tracking-[0.14em]"
+                    style={{ color: isPositive ? "var(--bull)" : "var(--warn)" }}
+                  >
+                    {d.label}
+                  </span>
+                </div>
+
+                {d.guidanceAdvice && (
+                  <p className="text-xs text-foreground font-medium bg-card/60 rounded p-2 border border-border/40">
+                    ⚡ Steering Rule: {d.guidanceAdvice}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground pt-1">
+                  <span className="font-mono">
+                    Ranking: {d.rankingAdjustment > 0 ? "+" : ""}
+                    {d.rankingAdjustment.toFixed(1)} pts
+                    {d.entryDigitAdjustment !== 0
+                      ? ` · Digit: ${d.entryDigitAdjustment > 0 ? "+" : ""}${d.entryDigitAdjustment.toFixed(1)} pts`
+                      : ""}
+                  </span>
+                  <span className="font-mono">
+                    Active for ~{minsLeft}m (expires{" "}
+                    {new Date(d.expiresAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                    )
+                  </span>
+                </div>
+
+                {d.text && (
+                  <p className="text-[11px] text-muted-foreground italic pt-0.5">
+                    &ldquo;{d.text}&rdquo;
+                  </p>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       <p className="mt-2 text-[10px] text-muted-foreground">
-        Operator intent, not statistical proof. Validated learning from confirmed outcomes is shown
-        separately below.
+        Operator intent, not statistical proof. Takes effect immediately on all upcoming candidate
+        evaluations. Validated learning from confirmed outcomes is shown separately below.
       </p>
     </div>
   );
