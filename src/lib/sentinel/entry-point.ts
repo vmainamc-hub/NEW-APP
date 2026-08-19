@@ -23,6 +23,8 @@ import type { OperatorLearningLookup, OperatorPattern } from "./operator-learnin
 import type { ImmediateGuidanceLookup } from "./immediate-guidance";
 import type { CanonicalDigitState, ContractPsychology } from "./digit-psychology";
 import { entryDigitPsychologyBias } from "./digit-psychology";
+import type { VariableOrderMarkovReport } from "./context-engine";
+import type { RegimeReport } from "./regime-detector";
 
 export interface EntryDigitFactor {
   code: string;
